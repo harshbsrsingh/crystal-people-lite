@@ -27,7 +27,7 @@ export function getAIProviderStatus(): {
     return {
       configured: true,
       provider: 'gemini',
-      model: process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen',
+      model: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
     };
   }
   if (process.env.GROQ_API_KEY?.trim()) {
@@ -220,28 +220,56 @@ async function runStructuredPrompt<T>(opts: {
 }): Promise<{ data: T; providerLabel: string }> {
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   if (geminiKey) {
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-    const client = new GoogleGenAI({ apiKey: geminiKey });
-
-    const interaction = await client.interactions.create({
-      model,
-      system_instruction: opts.systemInstruction,
-      input: opts.userPrompt,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: opts.jsonSchema,
-      },
+    const primaryModel =
+      process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+    const candidateModels = Array.from(
+      new Set([
+        primaryModel,
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-4-hydrogen',
+      ])
+    );
+    const client = new GoogleGenAI({
+      apiKey: geminiKey,
+      httpOptions: { timeout: 15_000 },
     });
 
-    const rawText = interaction.output_text;
-    if (!rawText) {
-      throw new Error('Gemini API returned an empty response.');
+    let lastError: unknown;
+    for (const model of candidateModels) {
+      try {
+        const interaction = await client.interactions.create({
+          model,
+          system_instruction: opts.systemInstruction,
+          input: opts.userPrompt,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: opts.jsonSchema,
+          },
+        });
+
+        const rawText = interaction.output_text;
+        if (!rawText) {
+          throw new Error('Gemini API returned an empty response.');
+        }
+
+        const parsed = opts.zodSchema.parse(JSON.parse(stripCodeFences(rawText)));
+        return { data: parsed, providerLabel: `Gemini (${model})` };
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isTransient = /\b(429|503|504|overloaded|high demand|timeout)\b/i.test(msg);
+        if (!isTransient) {
+          throw err;
+        }
+      }
     }
 
-    const parsed = opts.zodSchema.parse(JSON.parse(stripCodeFences(rawText)));
-    return { data: parsed, providerLabel: `Gemini (${model})` };
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('All Gemini fallback models failed.');
   }
 
   const groqKey = process.env.GROQ_API_KEY?.trim();

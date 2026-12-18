@@ -1,7 +1,7 @@
 # Crystal People (Lite) — Technical Architecture Document
 
 **Client:** Crystal Group (Cold Chain Solution Company) · **Scope:** 20-employee monthly performance check-in prototype  
-**Stack:** Next.js 16 (App Router, TypeScript) · React 19 · Tailwind CSS v4 · Supabase (PostgreSQL) · Google Gemini API (`@google/genai`, `gemini-4-hydrogen` Free Tier) with Groq (`llama-3.3-70b-versatile`) fallback · Zod
+**Stack:** Next.js 16 (App Router, TypeScript) · React 19 · Tailwind CSS v4 · Supabase (PostgreSQL) · Google Gemini API (`@google/genai`, `gemini-3.5-flash-lite` Free Tier with automatic fallback) with Groq (`llama-3.3-70b-versatile`) fallback · Zod
 
 ---
 
