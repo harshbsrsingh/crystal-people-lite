@@ -10,8 +10,8 @@
 Crystal People (Lite) is a full-stack web application structured around two distinct user roles backed by server-enforced session scoping:
 
 - **Simple Login (`/`, `/api/auth/*`):** Hardcoded 21-user directory (1 Operations Manager + 20 Cold Chain employees across Cold Storage, Fleet & Dispatch, Refrigeration Engineering, Quality & Compliance, and Client Operations) with HTTP-only session cookies (`crystal_people_session`).
-- **Manager Console (`/manager`):** Displays monthly cycle completion (`reviewed/20`), team and dimension averages, early-warning trajectory flags, a searchable 20-employee roster, a 1–5 rubric review form (`Output Quality`, `Attendance`, `Teamwork`, written comment), **AI Feedback & Alignment Coach**, and **AI Team Pulse**.
-- **Employee Portal (`/employee`):** Strictly scoped server-side to `session.id`. Renders summary dimension averages, an SVG multi-month score progression chart, an **AI Personal Growth Brief**, and a newest-first chronological feedback timeline with Supabase timestamps.
+- **Manager Console (`/manager`):** Displays monthly cycle completion (`reviewed/20`), team and dimension averages, early-warning trajectory flags, a searchable/filterable 20-employee roster, a 1–5 rubric review form (`Output Quality`, `Attendance`, `Teamwork`, live delta vs. prior month, written comment, Save & Next Pending), a **20-employee × 4-month Team Matrix** heatmap, CSV export, **AI Feedback & Alignment Coach**, and **AI Team Pulse**.
+- **Employee Portal (`/employee`):** Strictly scoped server-side to `session.id`. Renders dimension average bars, an interactive SVG multi-month progression chart, an **AI Personal Growth Brief**, a searchable chronological feedback timeline with Supabase timestamps, and print summary support.
 
 ---
 
@@ -24,7 +24,7 @@ Persistence lives in PostgreSQL via Supabase with two normalized tables:
    - Keys & attribution: `id` (`uuid`), `employee_id` (FK), `employee_name`, `manager_id` (FK), `manager_name`, `review_month` (`YYYY-MM` regex-validated).
    - Scores: `output_quality`, `attendance`, `teamwork` (`smallint` constrained `1..5`), plus Postgres-computed `overall_score` (`NUMERIC(3,2) GENERATED ALWAYS AS (ROUND((output_quality + attendance + teamwork)::numeric / 3, 2)) STORED`).
    - Feedback & audit: `comment` (`>= 3` trimmed chars), `ai_coaching_used` (`boolean`), `created_at`, `updated_at` (trigger-maintained), and `UNIQUE (employee_id, review_month)` to guarantee clean idempotent monthly upserts.
-   - Indexes on `(employee_id, review_month DESC)` and `(review_month DESC, created_at DESC)` support both employee timeline lookups and monthly manager rollups.
+   - Indexes on `(employee_id, review_month DESC)`, `(review_month DESC, created_at DESC)`, and `(manager_id)` support employee timeline lookups, monthly rollups, and foreign-key joins.
 
 ---
 
