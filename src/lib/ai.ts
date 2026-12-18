@@ -232,7 +232,7 @@ async function runStructuredPrompt<T>(opts: {
     );
     const client = new GoogleGenAI({
       apiKey: geminiKey,
-      httpOptions: { timeout: 15_000 },
+      httpOptions: { timeout: 25_000 },
     });
 
     let lastError: unknown;
@@ -429,10 +429,11 @@ export async function generateTeamPulse(params: {
         return `- ${emp.id} | ${emp.name} (${emp.department}): No reviews recorded`;
       }
       const series = empRevs
-        .map(
-          (r) =>
-            `${r.review_month}: O=${r.output_quality}/A=${r.attendance}/T=${r.teamwork} (avg ${r.overall_score}) "${r.comment}"`
-        )
+        .map((r) => {
+          const snippet =
+            r.comment.length > 90 ? `${r.comment.slice(0, 87)}...` : r.comment;
+          return `${r.review_month}: O=${r.output_quality}/A=${r.attendance}/T=${r.teamwork} (${r.overall_score}) "${snippet}"`;
+        })
         .join(' ; ');
       return `- ${emp.id} | ${emp.name} (${emp.department}): ${series}`;
     })
