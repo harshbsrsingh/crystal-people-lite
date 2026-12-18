@@ -1,8 +1,6 @@
 -- Crystal People (Lite) — Supabase Postgres Schema
 -- One row per employee monthly performance check-in.
 
-create extension if not exists pgcrypto;
-
 create table if not exists public.employees (
   id text primary key,
   name text not null,
@@ -40,9 +38,13 @@ create index if not exists idx_monthly_reviews_employee_month
 create index if not exists idx_monthly_reviews_month_created
   on public.monthly_reviews (review_month desc, created_at desc);
 
+create index if not exists idx_monthly_reviews_manager_id
+  on public.monthly_reviews (manager_id);
+
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -62,6 +64,10 @@ create trigger trg_monthly_reviews_updated_at
 -- In production, replace these with auth.uid() JWT-scoped policies.
 alter table public.employees enable row level security;
 alter table public.monthly_reviews enable row level security;
+
+grant usage on schema public to anon, authenticated;
+grant select on public.employees to anon, authenticated;
+grant select, insert, update on public.monthly_reviews to anon, authenticated;
 
 drop policy if exists "prototype_employees_read" on public.employees;
 create policy "prototype_employees_read"
