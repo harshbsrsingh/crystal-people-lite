@@ -90,7 +90,11 @@ export default async function ManagerPage() {
           </div>
         </main>
       ) : (
-        <ManagerDashboard initialEmployees={employees} initialReviews={reviews} />
+        <ManagerDashboard
+          key={user.id}
+          initialEmployees={employees}
+          initialReviews={reviews}
+        />
       )}
     </div>
   );

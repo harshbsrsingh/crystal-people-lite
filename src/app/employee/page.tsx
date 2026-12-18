@@ -61,7 +61,11 @@ export default async function EmployeePage() {
           </div>
         </main>
       ) : (
-        <EmployeeDashboard employee={user} initialReviews={reviews} />
+        <EmployeeDashboard
+          key={user.id}
+          employee={user}
+          initialReviews={reviews}
+        />
       )}
     </div>
   );
