@@ -1,10 +1,19 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Calendar, Sparkles, Users } from 'lucide-react';
-import { formatMonthLabel, summarizeTeamMonth } from '@/lib/analytics';
+import { Calendar, Download, Grid3X3, Sparkles, Users } from 'lucide-react';
+import {
+  buildReviewsCsv,
+  formatMonthLabel,
+  summarizeTeamMonth,
+} from '@/lib/analytics';
 import { ReviewFormPanel } from './ReviewFormPanel';
-import { RosterSidebar, type RosterFilter } from './RosterSidebar';
+import {
+  RosterSidebar,
+  type RosterFilter,
+  type RosterSort,
+} from './RosterSidebar';
+import { TeamMatrixPanel } from './TeamMatrixPanel';
 import { TeamPulsePanel } from './TeamPulsePanel';
 import type { PublicUser } from '@/lib/session';
 import type { MonthlyReview } from '@/lib/types';
@@ -20,11 +29,14 @@ export function ManagerDashboard({
 }) {
   const [reviews, setReviews] = useState<MonthlyReview[]>(initialReviews);
   const [selectedMonth, setSelectedMonth] = useState<string>('2026-12');
-  const [activeTab, setActiveTab] = useState<'checkin' | 'pulse'>('checkin');
+  const [activeTab, setActiveTab] = useState<'checkin' | 'matrix' | 'pulse'>(
+    'checkin'
+  );
   const [filter, setFilter] = useState<RosterFilter>('all');
+  const [departmentFilter, setDepartmentFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<RosterSort>('pending_first');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Pick first pending employee in Dec 2026 by default so manager starts right on actionable work
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(() => {
     const reviewedDec = new Set(
       initialReviews
@@ -39,6 +51,11 @@ export function ManagerDashboard({
     () => summarizeTeamMonth(initialEmployees, reviews, selectedMonth),
     [initialEmployees, reviews, selectedMonth]
   );
+
+  const completionPct =
+    summary.totalEmployees > 0
+      ? Math.round((summary.reviewedCount / summary.totalEmployees) * 100)
+      : 0;
 
   const selectedEmployee =
     initialEmployees.find((e) => e.id === selectedEmployeeId) ??
@@ -59,6 +76,17 @@ export function ManagerDashboard({
     [reviews, selectedEmployee?.id]
   );
 
+  const remainingPendingIds = useMemo(() => {
+    const done = new Set(
+      reviews
+        .filter((r) => r.review_month === selectedMonth)
+        .map((r) => r.employee_id)
+    );
+    return initialEmployees
+      .filter((e) => !done.has(e.id) && e.id !== selectedEmployee?.id)
+      .map((e) => e.id);
+  }, [initialEmployees, reviews, selectedMonth, selectedEmployee?.id]);
+
   function handleReviewSaved(saved: MonthlyReview) {
     setReviews((prev) => {
       const idx = prev.findIndex(
@@ -75,6 +103,17 @@ export function ManagerDashboard({
     });
   }
 
+  function handleExportCsv() {
+    const csv = buildReviewsCsv(initialEmployees, reviews, selectedMonth);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `crystal-people-${selectedMonth}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -87,8 +126,8 @@ export function ManagerDashboard({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 shadow-2xs">
             <Calendar className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
             <label htmlFor="cycle-month-select" className="sr-only">
               Review cycle month
@@ -107,8 +146,17 @@ export function ManagerDashboard({
             </select>
           </div>
 
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0E7490]/20"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            <span>Export CSV</span>
+          </button>
+
           <div
-            className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
+            className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs"
             role="tablist"
             aria-label="Manager workspace view"
           >
@@ -125,6 +173,20 @@ export function ManagerDashboard({
             >
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
               Check-Ins
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'matrix'}
+              onClick={() => setActiveTab('matrix')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'matrix'
+                  ? 'bg-[#0F2942] text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Grid3X3 className="h-3.5 w-3.5" aria-hidden="true" />
+              Team Matrix
             </button>
             <button
               type="button"
@@ -148,9 +210,14 @@ export function ManagerDashboard({
         aria-label="Monthly team metrics"
         className="grid grid-cols-2 gap-3 lg:grid-cols-4"
       >
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Cycle Completion
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,41,66,0.04)]">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Cycle Completion
+            </span>
+            <span className="font-mono text-[11px] font-semibold text-[#0E7490] tabular-nums">
+              {completionPct}%
+            </span>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
@@ -160,9 +227,15 @@ export function ManagerDashboard({
               {summary.pendingCount} pending
             </span>
           </div>
+          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full bg-[#0E7490] transition-all"
+              style={{ width: `${completionPct}%` }}
+            />
+          </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,41,66,0.04)]">
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
             Team Avg ({formatMonthLabel(selectedMonth).split(' ')[0]})
           </div>
@@ -174,35 +247,32 @@ export function ManagerDashboard({
             </span>
             <span className="text-xs text-slate-500">/ 5.0</span>
           </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Across {summary.reviewedCount} submitted check-ins
+          </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,41,66,0.04)]">
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
             Dimension Averages
           </div>
-          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-slate-700 tabular-nums">
-            <span>
-              Out:{' '}
-              <strong>
-                {summary.dimensionAverages.output_quality?.toFixed(1) ?? '—'}
-              </strong>
-            </span>
-            <span>
-              Att:{' '}
-              <strong>
-                {summary.dimensionAverages.attendance?.toFixed(1) ?? '—'}
-              </strong>
-            </span>
-            <span>
-              Team:{' '}
-              <strong>
-                {summary.dimensionAverages.teamwork?.toFixed(1) ?? '—'}
-              </strong>
-            </span>
+          <div className="mt-2.5 space-y-1 font-mono text-xs text-slate-700 tabular-nums">
+            <div className="flex items-center justify-between">
+              <span className="font-sans text-[11px] text-slate-500">Output</span>
+              <strong>{summary.dimensionAverages.output_quality?.toFixed(2) ?? '—'}</strong>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="font-sans text-[11px] text-slate-500">Attendance</span>
+              <strong>{summary.dimensionAverages.attendance?.toFixed(2) ?? '—'}</strong>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="font-sans text-[11px] text-slate-500">Teamwork</span>
+              <strong>{summary.dimensionAverages.teamwork?.toFixed(2) ?? '—'}</strong>
+            </div>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,41,66,0.04)]">
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
             Attention Signals
           </div>
@@ -210,10 +280,18 @@ export function ManagerDashboard({
             <span className="font-mono text-2xl font-semibold text-rose-700 tabular-nums">
               {summary.attentionCount}
             </span>
-            <span className="text-xs text-slate-500">
-              declining or ≤ 2/5
-            </span>
+            <span className="text-xs text-slate-500">declining or ≤ 2/5</span>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFilter('attention');
+              setActiveTab('checkin');
+            }}
+            className="mt-2 text-[11px] font-semibold text-[#0E7490] hover:underline"
+          >
+            Filter flagged employees →
+          </button>
         </div>
       </section>
 
@@ -226,6 +304,18 @@ export function ManagerDashboard({
             setActiveTab('checkin');
           }}
         />
+      ) : activeTab === 'matrix' ? (
+        <TeamMatrixPanel
+          employees={initialEmployees}
+          reviews={reviews}
+          selectedMonth={selectedMonth}
+          months={AVAILABLE_MONTHS}
+          onJumpToReview={(empId, month) => {
+            setSelectedEmployeeId(empId);
+            setSelectedMonth(month);
+            setActiveTab('checkin');
+          }}
+        />
       ) : (
         <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
           <div className="lg:col-span-4">
@@ -235,8 +325,12 @@ export function ManagerDashboard({
               selectedMonth={selectedMonth}
               selectedEmployeeId={selectedEmployee?.id ?? ''}
               filter={filter}
+              departmentFilter={departmentFilter}
+              sortBy={sortBy}
               searchQuery={searchQuery}
               onFilterChange={setFilter}
+              onDepartmentChange={setDepartmentFilter}
+              onSortChange={setSortBy}
               onSearchChange={setSearchQuery}
               onSelectEmployee={setSelectedEmployeeId}
             />
@@ -250,7 +344,13 @@ export function ManagerDashboard({
                 selectedMonth={selectedMonth}
                 existingReview={existingReview}
                 employeeHistory={selectedEmployeeHistory}
+                hasNextPending={remainingPendingIds.length > 0}
                 onReviewSaved={handleReviewSaved}
+                onAdvancePending={() => {
+                  if (remainingPendingIds[0]) {
+                    setSelectedEmployeeId(remainingPendingIds[0]);
+                  }
+                }}
               />
             )}
           </div>

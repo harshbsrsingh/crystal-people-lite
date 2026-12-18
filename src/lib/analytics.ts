@@ -207,6 +207,123 @@ export function summarizeTeamMonth(
   };
 }
 
+export interface DepartmentSummary {
+  department: string;
+  totalEmployees: number;
+  reviewedCount: number;
+  averageOverall: number | null;
+  outputAvg: number | null;
+  attendanceAvg: number | null;
+  teamworkAvg: number | null;
+}
+
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 0) return 'CG';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function summarizeDepartments(
+  employees: Array<Pick<EmployeeProfile, 'id' | 'department'>>,
+  allReviews: MonthlyReview[],
+  month: string
+): DepartmentSummary[] {
+  const monthReviewsByEmp = new Map(
+    allReviews
+      .filter((r) => r.review_month === month)
+      .map((r) => [r.employee_id, r])
+  );
+
+  const grouped = new Map<string, Array<Pick<EmployeeProfile, 'id' | 'department'>>>();
+  for (const emp of employees) {
+    const list = grouped.get(emp.department) ?? [];
+    list.push(emp);
+    grouped.set(emp.department, list);
+  }
+
+  const avg = (vals: number[]) =>
+    vals.length === 0
+      ? null
+      : Number((vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(2));
+
+  return Array.from(grouped.entries()).map(([department, members]) => {
+    const revs = members
+      .map((m) => monthReviewsByEmp.get(m.id))
+      .filter((r): r is MonthlyReview => Boolean(r));
+    return {
+      department,
+      totalEmployees: members.length,
+      reviewedCount: revs.length,
+      averageOverall: avg(revs.map((r) => Number(r.overall_score))),
+      outputAvg: avg(revs.map((r) => r.output_quality)),
+      attendanceAvg: avg(revs.map((r) => r.attendance)),
+      teamworkAvg: avg(revs.map((r) => r.teamwork)),
+    };
+  });
+}
+
+function csvEscape(value: string | number | boolean | null | undefined): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildReviewsCsv(
+  employees: Array<Pick<EmployeeProfile, 'id' | 'name' | 'department' | 'title' | 'location'>>,
+  reviews: MonthlyReview[],
+  month: string
+): string {
+  const byEmp = new Map(
+    reviews
+      .filter((r) => r.review_month === month)
+      .map((r) => [r.employee_id, r])
+  );
+
+  const headers = [
+    'Employee ID',
+    'Name',
+    'Department',
+    'Title',
+    'Location',
+    'Month',
+    'Status',
+    'Output Quality',
+    'Attendance',
+    'Teamwork',
+    'Overall Score',
+    'Manager Comment',
+    'AI Assisted',
+    'Timestamp',
+  ];
+
+  const rows = employees.map((emp) => {
+    const rev = byEmp.get(emp.id);
+    return [
+      emp.id,
+      emp.name,
+      emp.department,
+      emp.title,
+      emp.location,
+      month,
+      rev ? 'Reviewed' : 'Pending',
+      rev?.output_quality ?? '',
+      rev?.attendance ?? '',
+      rev?.teamwork ?? '',
+      rev ? Number(rev.overall_score).toFixed(2) : '',
+      rev?.comment ?? '',
+      rev ? (rev.ai_coaching_used ? 'Yes' : 'No') : '',
+      rev?.updated_at ?? '',
+    ]
+      .map(csvEscape)
+      .join(',');
+  });
+
+  return [headers.join(','), ...rows].join('\n');
+}
+
 export const SCORE_RUBRIC = {
   output_quality: {
     label: 'Output Quality',

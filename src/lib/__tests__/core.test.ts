@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCoachPrompt } from '@/lib/ai';
 import {
+  buildReviewsCsv,
   computeEmployeeTrend,
   computeOverallScore,
+  getInitials,
+  summarizeDepartments,
   summarizeTeamMonth,
 } from '@/lib/analytics';
 import { CRYSTAL_USERS, TEAM_EMPLOYEES } from '@/lib/roster';
@@ -32,6 +35,22 @@ describe('Crystal People roster and seed integrity', () => {
     const trend = computeEmployeeTrend(priyaHistory);
     expect(trend.latestReview?.review_month).toBe('2026-11');
     expect(trend.attentionReason).toContain('Attendance (2/5)');
+  });
+
+  it('summarizes all 5 departments and generates clean CSV exports', () => {
+    const depts = summarizeDepartments(TEAM_EMPLOYEES, SEED_REVIEWS, '2026-12');
+    expect(depts).toHaveLength(5);
+    const total = depts.reduce((acc, d) => acc + d.totalEmployees, 0);
+    expect(total).toBe(20);
+
+    expect(getInitials('Priya Sharma')).toBe('PS');
+
+    const csv = buildReviewsCsv(TEAM_EMPLOYEES, SEED_REVIEWS, '2026-12');
+    const lines = csv.split('\n');
+    expect(lines).toHaveLength(21); // header + 20 employees
+    expect(lines[0]).toContain('Output Quality');
+    expect(csv).toContain('Pending');
+    expect(csv).toContain('Reviewed');
   });
 });
 

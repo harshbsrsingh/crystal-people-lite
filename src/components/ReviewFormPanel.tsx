@@ -3,7 +3,11 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  History,
   Loader2,
   MapPin,
   Sparkles,
@@ -17,6 +21,7 @@ import {
   formatReviewTimestamp,
   formatShortMonth,
 } from '@/lib/analytics';
+import { EmployeeAvatar } from './EmployeeAvatar';
 import { ScoreBadge } from './ScoreBadge';
 import type { PublicUser } from '@/lib/session';
 import type { CoachFeedbackResult, MonthlyReview } from '@/lib/types';
@@ -46,13 +51,17 @@ export function ReviewFormPanel({
   selectedMonth,
   existingReview,
   employeeHistory,
+  hasNextPending,
   onReviewSaved,
+  onAdvancePending,
 }: {
   employee: PublicUser;
   selectedMonth: string;
   existingReview: MonthlyReview | null;
   employeeHistory: MonthlyReview[];
+  hasNextPending: boolean;
   onReviewSaved: (review: MonthlyReview) => void;
+  onAdvancePending: () => void;
 }) {
   const [outputQuality, setOutputQuality] = useState<number>(
     existingReview?.output_quality ?? 4
@@ -67,18 +76,21 @@ export function ReviewFormPanel({
   const [aiCoachingUsed, setAiCoachingUsed] = useState<boolean>(
     existingReview?.ai_coaching_used ?? false
   );
+  const [showFullHistory, setShowFullHistory] = useState(false);
 
   const [coaching, setCoaching] = useState<CoachFeedbackResult | null>(null);
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachError, setCoachError] = useState<string | null>(null);
 
-  const [saving, setSaving] = useState(false);
+  const [savingMode, setSavingMode] = useState<'stay' | 'next' | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const priorReviews = employeeHistory
     .filter((r) => r.review_month < selectedMonth)
     .sort((a, b) => b.review_month.localeCompare(a.review_month));
+  const lastPrior = priorReviews[0] ?? null;
+
   const trend = computeEmployeeTrend(
     employeeHistory.filter((r) => r.review_month <= selectedMonth)
   );
@@ -116,9 +128,8 @@ export function ReviewFormPanel({
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
+  async function persistReview(advanceNext: boolean) {
+    setSavingMode(advanceNext ? 'next' : 'stay');
     setSaveError(null);
     setSavedNotice(null);
 
@@ -145,58 +156,89 @@ export function ReviewFormPanel({
         return;
       }
       onReviewSaved(data.review);
-      setSavedNotice(
-        `Saved ${formatMonthLabel(selectedMonth)} check-in at ${formatReviewTimestamp(
-          data.review.updated_at
-        )}.`
-      );
+      if (advanceNext) {
+        onAdvancePending();
+      } else {
+        setSavedNotice(
+          `Saved ${formatMonthLabel(selectedMonth)} check-in at ${formatReviewTimestamp(
+            data.review.updated_at
+          )}.`
+        );
+      }
     } catch {
       setSaveError('Network error while saving review.');
     } finally {
-      setSaving(false);
+      setSavingMode(null);
     }
   }
 
   const dimensions: Array<{
     key: DimensionKey;
     value: number;
+    priorValue: number | null;
     setter: (v: number) => void;
   }> = [
-    { key: 'output_quality', value: outputQuality, setter: setOutputQuality },
-    { key: 'attendance', value: attendance, setter: setAttendance },
-    { key: 'teamwork', value: teamwork, setter: setTeamwork },
+    {
+      key: 'output_quality',
+      value: outputQuality,
+      priorValue: lastPrior?.output_quality ?? null,
+      setter: setOutputQuality,
+    },
+    {
+      key: 'attendance',
+      value: attendance,
+      priorValue: lastPrior?.attendance ?? null,
+      setter: setAttendance,
+    },
+    {
+      key: 'teamwork',
+      value: teamwork,
+      priorValue: lastPrior?.teamwork ?? null,
+      setter: setTeamwork,
+    },
   ];
+
+  const visibleHistory = showFullHistory
+    ? priorReviews
+    : priorReviews.slice(0, 3);
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,41,66,0.04)]">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold text-slate-900">
-                {employee.name}
-              </h2>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                {employee.department}
-              </span>
-              {existingReview ? (
-                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
-                  Reviewed for {formatShortMonth(selectedMonth)}
+          <div className="flex items-start gap-3">
+            <EmployeeAvatar
+              name={employee.name}
+              department={employee.department}
+              size="lg"
+            />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  {employee.name}
+                </h2>
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                  {employee.department}
                 </span>
-              ) : (
-                <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-                  Pending {formatShortMonth(selectedMonth)} Check-In
+                {existingReview ? (
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                    Reviewed · {formatShortMonth(selectedMonth)}
+                  </span>
+                ) : (
+                  <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                    Pending · {formatShortMonth(selectedMonth)}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span>{employee.title}</span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3 w-3" aria-hidden="true" />
+                  {employee.location}
                 </span>
-              )}
+              </p>
             </div>
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span>{employee.title}</span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="h-3 w-3" aria-hidden="true" />
-                {employee.location}
-              </span>
-            </p>
           </div>
 
           <div className="text-right">
@@ -210,8 +252,11 @@ export function ReviewFormPanel({
         </div>
 
         {trend.attentionReason && (
-          <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50/80 px-3 py-2 text-xs text-rose-900">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+          <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50/85 px-3 py-2 text-xs text-rose-900">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
+              aria-hidden="true"
+            />
             <div>
               <span className="font-semibold">Trajectory Signal:</span>{' '}
               {trend.attentionReason}
@@ -221,11 +266,28 @@ export function ReviewFormPanel({
 
         {priorReviews.length > 0 && (
           <div className="mt-4 border-t border-slate-100 pt-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Recent History Before {formatShortMonth(selectedMonth)}
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <History className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                Prior Check-Ins ({priorReviews.length})
+              </span>
+              {priorReviews.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullHistory((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0E7490] hover:underline"
+                >
+                  {showFullHistory ? 'Show latest 3' : `View all ${priorReviews.length}`}
+                  {showFullHistory ? (
+                    <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                  )}
+                </button>
+              )}
             </div>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              {priorReviews.slice(0, 3).map((prev) => (
+              {visibleHistory.map((prev) => (
                 <div
                   key={prev.id}
                   className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5"
@@ -252,8 +314,11 @@ export function ReviewFormPanel({
       </div>
 
       <form
-        onSubmit={handleSubmit}
-        className="rounded-xl border border-slate-200 bg-white p-5 space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void persistReview(false);
+        }}
+        className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,41,66,0.04)]"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
@@ -271,19 +336,34 @@ export function ReviewFormPanel({
           )}
         </div>
 
-        <div className="space-y-4">
-          {dimensions.map(({ key, value, setter }) => {
+        <div className="space-y-3.5">
+          {dimensions.map(({ key, value, priorValue, setter }) => {
             const meta = SCORE_RUBRIC[key];
             const levelText = meta.levels[value as 1 | 2 | 3 | 4 | 5];
+            const delta = priorValue !== null ? value - priorValue : null;
+
             return (
               <fieldset
                 key={key}
-                className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5"
+                className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5"
               >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <legend className="text-xs font-semibold text-slate-900">
-                    {meta.label}
-                  </legend>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <legend className="text-xs font-semibold text-slate-900">
+                      {meta.label}
+                    </legend>
+                    {delta !== null && delta !== 0 && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                          delta > 0
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {delta > 0 ? `+${delta}` : delta} vs {formatShortMonth(lastPrior!.review_month)}
+                      </span>
+                    )}
+                  </div>
                   <span className="text-xs font-medium text-[#0E7490]">
                     {value}/5 — {levelText}
                   </span>
@@ -339,7 +419,7 @@ export function ReviewFormPanel({
             className="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0E7490] focus:outline-none focus:ring-2 focus:ring-[#0E7490]/20"
           />
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
             <button
               type="button"
               disabled={coachLoading}
@@ -358,22 +438,40 @@ export function ReviewFormPanel({
                   : 'AI Coach: Draft Grounded Feedback'}
             </button>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#0F2942] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#163859] focus:outline-none focus:ring-2 focus:ring-[#0E7490] focus:ring-offset-2 disabled:opacity-60"
-            >
-              {saving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className="flex flex-wrap items-center gap-2">
+              {hasNextPending && (
+                <button
+                  type="button"
+                  disabled={savingMode !== null}
+                  onClick={() => void persistReview(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0E7490] disabled:opacity-60"
+                >
+                  {savingMode === 'next' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ArrowRight className="h-3.5 w-3.5 text-[#0E7490]" aria-hidden="true" />
+                  )}
+                  Save &amp; Next Pending
+                </button>
               )}
-              {saving
-                ? 'Saving to Supabase...'
-                : existingReview
-                  ? 'Update Monthly Review'
-                  : 'Submit Monthly Review'}
-            </button>
+
+              <button
+                type="submit"
+                disabled={savingMode !== null}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0F2942] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#163859] focus:outline-none focus:ring-2 focus:ring-[#0E7490] focus:ring-offset-2 disabled:opacity-60"
+              >
+                {savingMode === 'stay' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {savingMode === 'stay'
+                  ? 'Saving to Supabase...'
+                  : existingReview
+                    ? 'Update Monthly Review'
+                    : 'Submit Monthly Review'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -387,7 +485,7 @@ export function ReviewFormPanel({
         )}
 
         {coaching && (
-          <div className="rounded-xl border border-[#0E7490]/25 bg-sky-50/50 p-4 space-y-3">
+          <div className="space-y-3 rounded-xl border border-[#0E7490]/25 bg-sky-50/50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#0E7490]" aria-hidden="true" />
@@ -410,7 +508,7 @@ export function ReviewFormPanel({
               ))}
             </ul>
 
-            <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <div className="rounded-lg border border-slate-200 bg-white p-3.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Suggested Feedback Draft
               </div>
