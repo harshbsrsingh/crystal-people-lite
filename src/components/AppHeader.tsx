@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -22,6 +23,7 @@ export function AppHeader({
   directory: PublicUser[];
   databaseMode: DatabaseMode;
 }) {
+  const router = useRouter();
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
 
@@ -45,9 +47,9 @@ export function AppHeader({
         return;
       }
       const data = (await res.json()) as { user: PublicUser };
-      window.location.assign(
-        data.user.role === 'manager' ? '/manager' : '/employee'
-      );
+      router.push(data.user.role === 'manager' ? '/manager' : '/employee');
+      router.refresh();
+      setSwitching(false);
     } catch {
       setSwitchError('Unable to reach server to switch accounts.');
       setSwitching(false);
@@ -59,7 +61,9 @@ export function AppHeader({
     setSwitchError(null);
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
-      window.location.assign('/');
+      router.push('/');
+      router.refresh();
+      setSwitching(false);
     } catch {
       setSwitchError('Unable to sign out right now.');
       setSwitching(false);
